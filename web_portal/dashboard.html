@@ -192,6 +192,19 @@
     .badge.halal { background: var(--halal-bg); color: var(--halal-text); }
     .badge.mush { background: var(--mush-bg); color: var(--mush-text); }
     .badge.haram { background: var(--haram-bg); color: var(--haram-text); }
+    tbody tr.clickable-row { cursor: pointer; transition: background 0.12s; }
+    tbody tr.clickable-row:hover { background: #f1f5f9; }
+    .detail-pill {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      background: #ecfdf5;
+      color: var(--primary);
+      border: 1px solid #a7f3d0;
+    }
 
     /* Floating Bottom Scanner Button */
     .fab-scanner {
@@ -523,6 +536,26 @@
     </div>
   </div>
 
+  <!-- Scan & Batch Details Modal -->
+  <div class="modal-backdrop" id="detailModal" onclick="if(event.target===this) closeDetailModal()">
+    <div class="modal" style="max-width: 780px;">
+      <div class="modal-head">
+        <div>
+          <h3 id="dTitle">Scan Details</h3>
+          <div id="dSub" style="font-size:0.8rem;color:var(--muted);"></div>
+        </div>
+        <button class="close-btn" onclick="closeDetailModal()" aria-label="Close">&times;</button>
+      </div>
+      <div id="dFilters" class="filters" style="display:none;margin-bottom:12px;">
+        <button class="filter-btn active" onclick="filterDetailRows('ALL', this)">All</button>
+        <button class="filter-btn" onclick="filterDetailRows('HALAL', this)">Halal</button>
+        <button class="filter-btn" onclick="filterDetailRows('MUSHBOOH', this)">Mushbooh</button>
+        <button class="filter-btn" onclick="filterDetailRows('HARAM', this)">Haram</button>
+      </div>
+      <div id="dBody">Loading...</div>
+    </div>
+  </div>
+
   <script>
     let allHistory = [];
     let currentFilter = "ALL";
@@ -581,9 +614,9 @@
         const cls = r.verdict === "HARAM" ? "haram" : r.verdict === "MUSHBOOH" ? "mush" : "halal";
         const conf = (Number(r.confidence || 0) * 100).toFixed(1) + "%";
         return `
-          <tr>
+          <tr class="clickable-row" onclick="openScanDetail(${r.id})">
             <td><b>${r.mode.toUpperCase()}</b></td>
-            <td>${escapeHtml(r.input_preview)}</td>
+            <td>${escapeHtml(r.input_preview)} <span class="detail-pill">View Details</span></td>
             <td><span class="badge ${cls}">${r.verdict}</span></td>
             <td>${conf}</td>
             <td>${escapeHtml(r.summary)}</td>
@@ -761,6 +794,95 @@
         document.getElementById("mSubmitMissing").style.display = "none";
         runQuickScan();
       }
+    }
+
+    let detailBatchRows = [];
+    let detailFilter = "ALL";
+
+    async function openScanDetail(scanId) {
+      document.getElementById("detailModal").classList.add("open");
+      document.getElementById("dTitle").textContent = "Loading Scan Details...";
+      document.getElementById("dSub").textContent = "";
+      document.getElementById("dFilters").style.display = "none";
+      document.getElementById("dBody").innerHTML = "Loading...";
+
+      const res = await fetch("/api/v1/dashboard/history/" + scanId, { headers: authHeaders() });
+      if (!res.ok) {
+        document.getElementById("dBody").textContent = "Could not load details.";
+        return;
+      }
+      const data = await res.json();
+      const details = data.details || {};
+      document.getElementById("dTitle").textContent = `${data.mode.toUpperCase()} — ${data.input_preview}`;
+      document.getElementById("dSub").textContent = `Verdict: ${data.verdict} (${(Number(data.confidence || 0) * 100).toFixed(1)}%)`;
+
+      if (data.mode === "batch_csv" && Array.isArray(details.results)) {
+        detailBatchRows = details.results;
+        detailFilter = "ALL";
+        document.getElementById("dFilters").style.display = "flex";
+        document.querySelectorAll("#dFilters .filter-btn").forEach((b, idx) => b.classList.toggle("active", idx === 0));
+        renderBatchDetailRows();
+      } else {
+        const extraText = details.full_input || details.extracted_text || "";
+        const attrs = details.token_attributions || [];
+        let html = `<p style="font-size:0.9rem;margin-bottom:10px;"><b>Summary:</b> ${escapeHtml(data.summary)}</p>`;
+        if (extraText) {
+          html += `<div style="background:#f8fafc;border:1px solid var(--border);padding:10px;border-radius:8px;font-size:0.84rem;margin-bottom:12px;"><b>Analyzed Text:</b> ${escapeHtml(extraText)}</div>`;
+        }
+        if (attrs.length) {
+          html += attrs.map(a => `<div class="result-ev-item" style="border:1px solid var(--border);margin-bottom:6px;"><b>${escapeHtml(a.ingredient)}</b> [${escapeHtml(a.status)}]: ${escapeHtml(a.reason)}</div>`).join("");
+        } else {
+          html += `<div style="color:var(--muted);font-size:0.84rem;">No additional token breakdown stored for this record.</div>`;
+        }
+        document.getElementById("dBody").innerHTML = html;
+      }
+    }
+
+    function filterDetailRows(verdict, btn) {
+      detailFilter = verdict;
+      document.querySelectorAll("#dFilters .filter-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      renderBatchDetailRows();
+    }
+
+    function renderBatchDetailRows() {
+      const rows = detailFilter === "ALL"
+        ? detailBatchRows
+        : detailBatchRows.filter(r => r.verdict === detailFilter);
+
+      if (!rows.length) {
+        document.getElementById("dBody").innerHTML = '<div style="color:var(--muted);">No products in this filter.</div>';
+        return;
+      }
+
+      document.getElementById("dBody").innerHTML = `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>#</th><th>Product Name</th><th>Verdict</th><th>Confidence</th><th>XAI Reason</th></tr>
+            </thead>
+            <tbody>
+              ${rows.map(r => {
+                const cls = r.verdict === "HARAM" ? "haram" : r.verdict === "MUSHBOOH" ? "mush" : "halal";
+                const conf = (Number(r.confidence_score || 0) * 100).toFixed(1) + "%";
+                return `
+                  <tr>
+                    <td>${r.row}</td>
+                    <td><b>${escapeHtml(r.product_name)}</b></td>
+                    <td><span class="badge ${cls}">${r.verdict}</span></td>
+                    <td>${conf}</td>
+                    <td>${escapeHtml(r.xai_summary)}</td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function closeDetailModal() {
+      document.getElementById("detailModal").classList.remove("open");
     }
 
     window.addEventListener("DOMContentLoaded", loadDashboard);

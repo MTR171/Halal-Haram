@@ -55,10 +55,15 @@ def init_db() -> None:
                 verdict TEXT NOT NULL,
                 confidence REAL NOT NULL,
                 summary TEXT NOT NULL,
+                details_json TEXT,
                 created_at TEXT NOT NULL
             )
             """
         )
+        # Safe migration for existing databases
+        cols = [r["name"] for r in conn.execute("PRAGMA table_info(scan_history)").fetchall()]
+        if "details_json" not in cols:
+            conn.execute("ALTER TABLE scan_history ADD COLUMN details_json TEXT")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS products_catalog (
@@ -214,15 +219,29 @@ def record_scan(
     verdict: str,
     confidence: float,
     summary: str,
+    details_json: str | None = None,
 ) -> None:
     now = datetime.now(timezone.utc).isoformat()
     preview = (input_preview or "").strip()[:140] or "(empty input)"
     with _get_conn() as conn:
         conn.execute(
-            "INSERT INTO scan_history (user_email, mode, input_preview, verdict, confidence, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (user_email, mode, preview, verdict.upper(), float(confidence), summary, now),
+            "INSERT INTO scan_history (user_email, mode, input_preview, verdict, confidence, summary, details_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (user_email, mode, preview, verdict.upper(), float(confidence), summary, details_json, now),
         )
         conn.commit()
+
+
+def get_scan_detail(scan_id: int, user_email: str) -> dict[str, Any] | None:
+    with _get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT id, mode, input_preview, verdict, confidence, summary, details_json, created_at
+            FROM scan_history
+            WHERE id = ? AND (user_email = ? OR user_email IS NULL)
+            """,
+            (scan_id, user_email),
+        ).fetchone()
+        return dict(row) if row else None
 
 
 def get_dashboard_stats(user_email: str, limit: int = 100) -> dict[str, Any]:

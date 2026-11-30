@@ -2,6 +2,7 @@
 
 import csv
 import io
+import json
 import os
 import sqlite3
 
@@ -24,6 +25,7 @@ from db import (
     create_user,
     get_catalog_count,
     get_dashboard_stats,
+    get_scan_detail,
     import_products_bulk,
     init_db,
     record_scan,
@@ -177,6 +179,19 @@ async def dashboard_clear_history(user: dict = Depends(require_user)):
     return {"deleted": deleted}
 
 
+@app.get("/api/v1/dashboard/history/{scan_id}")
+async def dashboard_history_detail(scan_id: int, user: dict = Depends(require_user)):
+    row = get_scan_detail(scan_id, user["email"])
+    if not row:
+        raise HTTPException(status_code=404, detail="Scan record not found.")
+    raw_details = row.pop("details_json", None)
+    try:
+        row["details"] = json.loads(raw_details) if raw_details else {}
+    except Exception:
+        row["details"] = {}
+    return row
+
+
 @app.get("/api/v1/dashboard/export.csv")
 async def dashboard_export_csv(user: dict = Depends(require_user)):
     stats = get_dashboard_stats(user["email"], limit=10000)
@@ -259,6 +274,7 @@ async def api_verify_batch(file: UploadFile = File(...), user: dict | None = Dep
             verdict="HARAM" if batch["summary"]["HARAM"] > 0 else ("MUSHBOOH" if batch["summary"]["MUSHBOOH"] > 0 else "HALAL"),
             confidence=0.95,
             summary=f"Batch processed {batch['total_processed']} rows: {batch['summary']}",
+            details_json=json.dumps(batch),
         )
     return batch
 
@@ -274,6 +290,7 @@ async def api_verify_ingredients(payload: IngredientsRequest, user: dict | None 
         verdict=result["verdict"],
         confidence=result["confidence_score"],
         summary=result["xai_summary"],
+        details_json=json.dumps({"full_input": raw_text, "token_attributions": result.get("token_attributions", [])}),
     )
     return result
 
@@ -288,6 +305,12 @@ async def api_verify_barcode(payload: BarcodeRequest, user: dict | None = Depend
         verdict=result["verdict"],
         confidence=result["confidence_score"],
         summary=result["xai_summary"],
+        details_json=json.dumps({
+            "barcode": payload.barcode,
+            "product_name": result.get("product_name", ""),
+            "extracted_text": result.get("extracted_text", ""),
+            "token_attributions": result.get("token_attributions", []),
+        }),
     )
     return result
 
@@ -304,6 +327,11 @@ async def api_verify_image(file: UploadFile = File(...), user: dict | None = Dep
         verdict=result["verdict"],
         confidence=result["confidence_score"],
         summary=result["xai_summary"],
+        details_json=json.dumps({
+            "filename": filename,
+            "extracted_text": result.get("extracted_text", ""),
+            "token_attributions": result.get("token_attributions", []),
+        }),
     )
     return result
 
