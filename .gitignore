@@ -4,6 +4,8 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.bak
+*.db
+*.sqlite3
 .env
 .DS_Store
 Thumbs.db

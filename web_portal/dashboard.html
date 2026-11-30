@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#065f46" />
+  <title>Dashboard — HalalVerify XAI</title>
+  <link rel="manifest" href="/manifest.json" />
+  <style>
+    :root {
+      --primary: #065f46;
+      --primary-light: #10b981;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --halal-bg: #dcfce7;
+      --halal-text: #166534;
+      --haram-bg: #fee2e2;
+      --haram-text: #991b1b;
+      --mush-bg: #fef3c7;
+      --mush-text: #92400e;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 48px;
+    }
+    header {
+      background: linear-gradient(135deg, #064e3b 0%, #065f46 60%, #047857 100%);
+      color: #fff;
+      padding: 16px 20px;
+      box-shadow: 0 4px 16px rgba(6, 78, 59, 0.18);
+    }
+    .nav-wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: #fff;
+    }
+    .brand-badge {
+      background: #10b981;
+      color: #fff;
+      font-weight: 800;
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+    }
+    .brand h1 { font-size: 1.15rem; font-weight: 700; }
+    .brand span { display: block; font-size: 0.75rem; color: #a7f3d0; }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .pill {
+      background: rgba(255,255,255,0.16);
+      color: #fff;
+      padding: 6px 13px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      text-decoration: none;
+      border: none;
+      cursor: pointer;
+    }
+    .pill:hover { background: rgba(255,255,255,0.26); }
+
+    .container {
+      max-width: 1120px;
+      margin: 24px auto;
+      padding: 0 18px;
+    }
+    .top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .top-row h2 { font-size: 1.35rem; }
+    .top-row p { font-size: 0.88rem; color: var(--muted); }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+    }
+    .kpi-label { font-size: 0.8rem; font-weight: 600; color: var(--muted); text-transform: uppercase; }
+    .kpi-val { font-size: 2rem; font-weight: 800; margin-top: 6px; }
+    .kpi.halal .kpi-val { color: var(--halal-text); }
+    .kpi.mush .kpi-val { color: var(--mush-text); }
+    .kpi.haram .kpi-val { color: var(--haram-text); }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+      margin-bottom: 20px;
+    }
+    .bar-track {
+      height: 14px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+      display: flex;
+      margin-top: 10px;
+    }
+    .bar-seg.halal { background: #16a34a; }
+    .bar-seg.mush { background: #d97706; }
+    .bar-seg.haram { background: #dc2626; }
+
+    .table-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .filters { display: flex; gap: 6px; flex-wrap: wrap; }
+    .filter-btn {
+      border: 1px solid var(--border);
+      background: #fff;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .filter-btn.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    .clear-btn {
+      border: 1px solid #fecaca;
+      background: #fef2f2;
+      color: #991b1b;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td {
+      text-align: left;
+      padding: 11px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { font-size: 0.78rem; text-transform: uppercase; color: var(--muted); }
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+    }
+    .badge.halal { background: var(--halal-bg); color: var(--halal-text); }
+    .badge.mush { background: var(--mush-bg); color: var(--mush-text); }
+    .badge.haram { background: var(--haram-bg); color: var(--haram-text); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav-wrap">
+      <a class="brand" href="/">
+        <span class="brand-badge">XAI</span>
+        <div>
+          <h1>HalalVerify XAI</h1>
+          <span>Compliance Analytics Dashboard</span>
+        </div>
+      </a>
+      <div class="header-actions">
+        <span class="pill" id="userBadge">Loading...</span>
+        <a class="pill" href="/">Open Scanner</a>
+        <button class="pill" onclick="logout()">Sign Out</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="top-row">
+      <div>
+        <h2>Verification Overview</h2>
+        <p>Live summary of your Halal, Mushbooh, and Haram product scans.</p>
+      </div>
+      <a class="pill" style="background: #065f46;" href="/">+ New Verification Scan</a>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi"><div class="kpi-label">Total Scans</div><div class="kpi-val" id="kpiTotal">0</div></div>
+      <div class="kpi halal"><div class="kpi-label">Halal</div><div class="kpi-val" id="kpiHalal">0</div></div>
+      <div class="kpi mush"><div class="kpi-label">Mushbooh</div><div class="kpi-val" id="kpiMush">0</div></div>
+      <div class="kpi haram"><div class="kpi-label">Haram</div><div class="kpi-val" id="kpiHaram">0</div></div>
+    </div>
+
+    <div class="card">
+      <div style="font-size: 0.85rem; font-weight: 700;">Verdict Distribution</div>
+      <div class="bar-track">
+        <div class="bar-seg halal" id="barHalal" style="width: 0%"></div>
+        <div class="bar-seg mush" id="barMush" style="width: 0%"></div>
+        <div class="bar-seg haram" id="barHaram" style="width: 0%"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="table-head">
+        <div class="filters">
+          <button class="filter-btn active" onclick="setFilter('ALL', this)">All</button>
+          <button class="filter-btn" onclick="setFilter('HALAL', this)">Halal</button>
+          <button class="filter-btn" onclick="setFilter('MUSHBOOH', this)">Mushbooh</button>
+          <button class="filter-btn" onclick="setFilter('HARAM', this)">Haram</button>
+        </div>
+        <button class="clear-btn" onclick="clearHistory()">Clear My History</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Mode</th>
+              <th>Input / Product</th>
+              <th>Verdict</th>
+              <th>Confidence</th>
+              <th>XAI Summary</th>
+            </tr>
+          </thead>
+          <tbody id="historyBody">
+            <tr><td colspan="5" style="color: var(--muted);">Loading scan history...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let allHistory = [];
+    let currentFilter = "ALL";
+
+    function authHeaders() {
+      const t = localStorage.getItem("hv_token");
+      return t ? { "Authorization": "Bearer " + t } : {};
+    }
+
+    async function loadDashboard() {
+      const res = await fetch("/api/v1/dashboard/stats", { headers: authHeaders() });
+      if (res.status === 401) {
+        localStorage.removeItem("hv_token");
+        window.location.href = "/login";
+        return;
+      }
+      const data = await res.json();
+      document.getElementById("userBadge").textContent = data.user.name + " (" + data.user.email + ")";
+      document.getElementById("kpiTotal").textContent = data.total_scans;
+      document.getElementById("kpiHalal").textContent = data.halal_count;
+      document.getElementById("kpiMush").textContent = data.mushbooh_count;
+      document.getElementById("kpiHaram").textContent = data.haram_count;
+
+      const total = Math.max(data.total_scans, 1);
+      document.getElementById("barHalal").style.width = ((data.halal_count / total) * 100).toFixed(1) + "%";
+      document.getElementById("barMush").style.width = ((data.mushbooh_count / total) * 100).toFixed(1) + "%";
+      document.getElementById("barHaram").style.width = ((data.haram_count / total) * 100).toFixed(1) + "%";
+
+      allHistory = data.history || [];
+      renderTable();
+    }
+
+    function setFilter(verdict, btn) {
+      currentFilter = verdict;
+      document.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      renderTable();
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById("historyBody");
+      const rows = currentFilter === "ALL"
+        ? allHistory
+        : allHistory.filter(r => r.verdict === currentFilter);
+
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="5" style="color: var(--muted);">No scans found for this filter.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = rows.map(r => {
+        const cls = r.verdict === "HARAM" ? "haram" : r.verdict === "MUSHBOOH" ? "mush" : "halal";
+        const conf = (Number(r.confidence || 0) * 100).toFixed(1) + "%";
+        return `
+          <tr>
+            <td><b>${r.mode.toUpperCase()}</b></td>
+            <td>${escapeHtml(r.input_preview)}</td>
+            <td><span class="badge ${cls}">${r.verdict}</span></td>
+            <td>${conf}</td>
+            <td>${escapeHtml(r.summary)}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function escapeHtml(str) {
+      return String(str || "").replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
+    }
+
+    async function clearHistory() {
+      await fetch("/api/v1/dashboard/history", { method: "DELETE", headers: authHeaders() });
+      loadDashboard();
+    }
+
+    async function logout() {
+      await fetch("/api/v1/auth/logout", { method: "POST" });
+      localStorage.removeItem("hv_token");
+      window.location.href = "/login";
+    }
+
+    window.addEventListener("DOMContentLoaded", loadDashboard);
+  </script>
+</body>
+</html>

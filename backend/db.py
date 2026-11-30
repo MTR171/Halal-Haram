@@ -1,0 +1,169 @@
+"""SQLite persistence for HalalVerify XAI users and scan history."""
+
+import hashlib
+import os
+import secrets
+import sqlite3
+from datetime import datetime, timezone
+from typing import Any
+
+DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app_data.db")
+
+
+def _get_conn() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def hash_password(password: str, salt: str | None = None) -> str:
+    use_salt = salt or secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), use_salt.encode("utf-8"), 100_000)
+    return f"{use_salt}${dk.hex()}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        salt, hex_digest = stored_hash.split("$", 1)
+    except ValueError:
+        return False
+    expected = hash_password(password, salt=salt)
+    return secrets.compare_digest(expected, stored_hash)
+
+
+def init_db() -> None:
+    with _get_conn() as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                email TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'user',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS scan_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_email TEXT,
+                mode TEXT NOT NULL,
+                input_preview TEXT NOT NULL,
+                verdict TEXT NOT NULL,
+                confidence REAL NOT NULL,
+                summary TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        # Seed demo account if missing
+        demo_email = "demo@halalverify.ai"
+        row = conn.execute("SELECT id FROM users WHERE email = ?", (demo_email,)).fetchone()
+        if not row:
+            now = datetime.now(timezone.utc).isoformat()
+            conn.execute(
+                "INSERT INTO users (name, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)",
+                ("Demo Reviewer", demo_email, hash_password("halal1234"), "admin", now),
+            )
+            # Seed a few initial scans for the demo dashboard
+            samples = [
+                ("ingredients", "Wheat Flour, Palm Oil, Sugar, Soy Lecithin (E322)", "HALAL", 0.964, "All detected ingredients and E-numbers are plant-based, mineral, or Halal-compliant."),
+                ("barcode", "4902430123456 (Fruit Gummy Bears)", "HARAM", 0.991, "[Fruit Gummy Bears] Prohibited (Haram) ingredient(s) detected: Gelatin (E441), Carmine / Cochineal (E120)."),
+                ("ingredients", "Enriched Wheat Flour, Whey Powder, L-Cysteine (E920)", "MUSHBOOH", 0.885, "Doubtful (Mushbooh) ingredient(s) require Halal source certification: L-Cysteine (E920), Whey / Rennet / Animal Enzymes."),
+            ]
+            for mode, preview, verdict, conf, summary in samples:
+                conn.execute(
+                    "INSERT INTO scan_history (user_email, mode, input_preview, verdict, confidence, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (demo_email, mode, preview, verdict, conf, summary, now),
+                )
+        conn.commit()
+
+
+def create_user(name: str, email: str, password: str) -> dict[str, Any]:
+    clean_email = email.strip().lower()
+    now = datetime.now(timezone.utc).isoformat()
+    with _get_conn() as conn:
+        conn.execute(
+            "INSERT INTO users (name, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)",
+            (name.strip(), clean_email, hash_password(password), "user", now),
+        )
+        conn.commit()
+        row = conn.execute("SELECT id, name, email, role, created_at FROM users WHERE email = ?", (clean_email,)).fetchone()
+        return dict(row)
+
+
+def authenticate_user(email: str, password: str) -> dict[str, Any] | None:
+    clean_email = email.strip().lower()
+    with _get_conn() as conn:
+        row = conn.execute("SELECT * FROM users WHERE email = ?", (clean_email,)).fetchone()
+        if not row or not verify_password(password, row["password_hash"]):
+            return None
+        return {
+            "id": row["id"],
+            "name": row["name"],
+            "email": row["email"],
+            "role": row["role"],
+            "created_at": row["created_at"],
+        }
+
+
+def get_user_by_email(email: str) -> dict[str, Any] | None:
+    with _get_conn() as conn:
+        row = conn.execute("SELECT id, name, email, role, created_at FROM users WHERE email = ?", (email.strip().lower(),)).fetchone()
+        return dict(row) if row else None
+
+
+def record_scan(
+    user_email: str | None,
+    mode: str,
+    input_preview: str,
+    verdict: str,
+    confidence: float,
+    summary: str,
+) -> None:
+    now = datetime.now(timezone.utc).isoformat()
+    preview = (input_preview or "").strip()[:140] or "(empty input)"
+    with _get_conn() as conn:
+        conn.execute(
+            "INSERT INTO scan_history (user_email, mode, input_preview, verdict, confidence, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (user_email, mode, preview, verdict.upper(), float(confidence), summary, now),
+        )
+        conn.commit()
+
+
+def get_dashboard_stats(user_email: str) -> dict[str, Any]:
+    with _get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, mode, input_preview, verdict, confidence, summary, created_at
+            FROM scan_history
+            WHERE user_email = ? OR user_email IS NULL
+            ORDER BY id DESC
+            LIMIT 50
+            """,
+            (user_email,),
+        ).fetchall()
+
+        history = [dict(r) for r in rows]
+        total = len(history)
+        halal = sum(1 for r in history if "HALAL" in r["verdict"] and "HARAM" not in r["verdict"])
+        haram = sum(1 for r in history if "HARAM" in r["verdict"])
+        mushbooh = total - halal - haram
+
+        return {
+            "total_scans": total,
+            "halal_count": halal,
+            "mushbooh_count": mushbooh,
+            "haram_count": haram,
+            "history": history,
+        }
+
+
+def clear_user_history(user_email: str) -> int:
+    with _get_conn() as conn:
+        cur = conn.execute("DELETE FROM scan_history WHERE user_email = ?", (user_email,))
+        conn.commit()
+        return cur.rowcount

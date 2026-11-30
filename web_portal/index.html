@@ -355,6 +355,8 @@
         </div>
       </div>
       <div class="header-actions">
+        <a href="/dashboard" class="status-pill" style="text-decoration:none;color:#fff;">Dashboard</a>
+        <a href="/login" id="authNavLink" class="status-pill" style="text-decoration:none;color:#fff;">Sign In</a>
         <button id="installAppBtn" class="install-btn">📲 Install App</button>
         <div class="status-pill" onclick="checkApiHealth()" title="Click to re-check backend connection">
           <span id="statusDot" class="dot"></span>
@@ -667,21 +669,23 @@
       const t0 = performance.now();
 
       try {
+        const token = localStorage.getItem("hv_token");
+        const authHdr = token ? { "Authorization": "Bearer " + token } : {};
         let res;
         if (currentMode === "image" && fileInput.files.length > 0) {
           const fd = new FormData();
           fd.append("file", fileInput.files[0]);
-          res = await fetch(base + "/api/v1/verify/image", { method: "POST", body: fd });
+          res = await fetch(base + "/api/v1/verify/image", { method: "POST", headers: authHdr, body: fd });
         } else if (currentMode === "barcode" && barcodeVal) {
           res = await fetch(base + "/api/v1/verify/barcode", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...authHdr },
             body: JSON.stringify({ barcode: barcodeVal })
           });
         } else {
           res = await fetch(base + "/api/v1/verify/ingredients", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...authHdr },
             body: JSON.stringify({ ingredients: textVal, text: textVal })
           });
         }
@@ -704,7 +708,25 @@
       }
     }
 
-    window.addEventListener("DOMContentLoaded", checkApiHealth);
+    async function syncAuthNav() {
+      const link = document.getElementById("authNavLink");
+      if (!link) return;
+      try {
+        const token = localStorage.getItem("hv_token");
+        const headers = token ? { "Authorization": "Bearer " + token } : {};
+        const res = await fetch(getApiBase() + "/api/v1/auth/me", { headers });
+        if (res.ok) {
+          const data = await res.json();
+          link.textContent = data.user.name;
+          link.href = "/dashboard";
+        }
+      } catch (_) {}
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      checkApiHealth();
+      syncAuthNav();
+    });
   </script>
 </body>
 </html>

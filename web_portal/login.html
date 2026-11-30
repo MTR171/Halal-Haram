@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#065f46" />
+  <title>Login — HalalVerify XAI</title>
+  <link rel="manifest" href="/manifest.json" />
+  <style>
+    :root {
+      --primary: #065f46;
+      --primary-light: #10b981;
+      --primary-soft: #ecfdf5;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --err-bg: #fee2e2;
+      --err-text: #991b1b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      background: linear-gradient(135deg, #064e3b 0%, #065f46 60%, #047857 100%);
+      color: #fff;
+      padding: 16px 20px;
+      box-shadow: 0 4px 16px rgba(6, 78, 59, 0.18);
+    }
+    .nav-wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: #fff;
+    }
+    .brand-badge {
+      background: #10b981;
+      color: #fff;
+      font-weight: 800;
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+    }
+    .brand h1 { font-size: 1.15rem; font-weight: 700; }
+    .brand span { display: block; font-size: 0.75rem; color: #a7f3d0; }
+    .nav-link {
+      color: #fff;
+      text-decoration: none;
+      font-size: 0.85rem;
+      font-weight: 600;
+      background: rgba(255,255,255,0.16);
+      padding: 7px 14px;
+      border-radius: 999px;
+    }
+    .nav-link:hover { background: rgba(255,255,255,0.26); }
+
+    main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 16px;
+    }
+    .auth-card {
+      width: 100%;
+      max-width: 440px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+    }
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      background: #f1f5f9;
+      padding: 5px;
+      border-radius: 10px;
+      margin-bottom: 20px;
+    }
+    .tab-btn {
+      border: none;
+      background: transparent;
+      padding: 9px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.9rem;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: #fff;
+      color: var(--primary);
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+    }
+    h2 { font-size: 1.25rem; margin-bottom: 6px; }
+    .sub { font-size: 0.85rem; color: var(--muted); margin-bottom: 18px; }
+
+    .field { margin-bottom: 14px; }
+    label {
+      display: block;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #334155;
+      margin-bottom: 5px;
+    }
+    input[type="text"], input[type="email"], input[type="password"], input[type="number"] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 0.95rem;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    input:focus { border-color: var(--primary-light); }
+
+    .human-box {
+      background: var(--primary-soft);
+      border: 1px solid #a7f3d0;
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 16px;
+    }
+    .human-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .human-title {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .refresh-btn {
+      background: #fff;
+      border: 1px solid #a7f3d0;
+      color: var(--primary);
+      padding: 3px 9px;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .challenge-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .challenge-q {
+      background: #064e3b;
+      color: #fff;
+      font-family: monospace;
+      font-size: 1.05rem;
+      font-weight: 700;
+      padding: 9px 14px;
+      border-radius: 8px;
+      letter-spacing: 1px;
+      white-space: nowrap;
+      user-select: none;
+    }
+    .hp-field {
+      position: absolute;
+      left: -9999px;
+      opacity: 0;
+      height: 0;
+      width: 0;
+    }
+
+    .submit-btn {
+      width: 100%;
+      background: linear-gradient(135deg, #065f46, #047857);
+      color: #fff;
+      border: none;
+      padding: 12px;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .submit-btn:disabled { opacity: 0.65; cursor: not-allowed; }
+
+    .demo-box {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px dashed var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .demo-btn {
+      background: #f1f5f9;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .alert {
+      display: none;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 0.85rem;
+      margin-bottom: 14px;
+      background: var(--err-bg);
+      color: var(--err-text);
+      font-weight: 500;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav-wrap">
+      <a class="brand" href="/">
+        <span class="brand-badge">XAI</span>
+        <div>
+          <h1>HalalVerify XAI</h1>
+          <span>Explainable AI Halal Verification</span>
+        </div>
+      </a>
+      <a class="nav-link" href="/">Back to Scanner</a>
+    </div>
+  </header>
+
+  <main>
+    <div class="auth-card">
+      <div class="tabs">
+        <button class="tab-btn active" id="tabLogin" onclick="setMode('login')">Sign In</button>
+        <button class="tab-btn" id="tabRegister" onclick="setMode('register')">Create Account</button>
+      </div>
+
+      <h2 id="formTitle">Welcome Back</h2>
+      <p class="sub" id="formSub">Sign in to access your HalalVerify XAI dashboard and scan history.</p>
+
+      <div class="alert" id="alertBox"></div>
+
+      <form id="authForm" onsubmit="handleSubmit(event)">
+        <div class="field" id="nameWrap" style="display: none;">
+          <label for="nameInput">Full Name</label>
+          <input type="text" id="nameInput" placeholder="e.g. Tariqul Islam" />
+        </div>
+
+        <div class="field">
+          <label for="emailInput">Email Address</label>
+          <input type="email" id="emailInput" placeholder="demo@halalverify.ai" required />
+        </div>
+
+        <div class="field">
+          <label for="passwordInput">Password</label>
+          <input type="password" id="passwordInput" placeholder="••••••••" required minlength="6" />
+        </div>
+
+        <!-- Honeypot anti-bot field -->
+        <input class="hp-field" type="text" id="websiteHp" name="website" tabindex="-1" autocomplete="off" />
+
+        <div class="human-box">
+          <div class="human-head">
+            <span class="human-title">&#128737;&#65039; Human Verification Required</span>
+            <button type="button" class="refresh-btn" onclick="loadChallenge()">New Challenge</button>
+          </div>
+          <div class="challenge-row">
+            <div class="challenge-q" id="challengeQuestion">Loading...</div>
+            <input type="number" id="humanAnswer" placeholder="Answer" required />
+          </div>
+        </div>
+
+        <button class="submit-btn" id="submitBtn" type="submit">Verify &amp; Sign In</button>
+      </form>
+
+      <div class="demo-box">
+        <span>Demo: <b>demo@halalverify.ai</b> / <b>halal1234</b></span>
+        <button type="button" class="demo-btn" onclick="fillDemo()">Fill Demo</button>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    let mode = "login";
+    let challengeToken = "";
+
+    function setMode(next) {
+      mode = next;
+      document.getElementById("tabLogin").classList.toggle("active", next === "login");
+      document.getElementById("tabRegister").classList.toggle("active", next === "register");
+      document.getElementById("nameWrap").style.display = next === "register" ? "block" : "none";
+      document.getElementById("nameInput").required = next === "register";
+      document.getElementById("formTitle").textContent = next === "login" ? "Welcome Back" : "Create Your Account";
+      document.getElementById("formSub").textContent = next === "login"
+        ? "Sign in to access your HalalVerify XAI dashboard and scan history."
+        : "Register to track your Halal product scans and compliance reports.";
+      document.getElementById("submitBtn").textContent = next === "login" ? "Verify & Sign In" : "Verify & Create Account";
+      hideAlert();
+    }
+
+    function showAlert(msg) {
+      const box = document.getElementById("alertBox");
+      box.textContent = msg;
+      box.style.display = "block";
+    }
+
+    function hideAlert() {
+      document.getElementById("alertBox").style.display = "none";
+    }
+
+    async function loadChallenge() {
+      document.getElementById("challengeQuestion").textContent = "...";
+      document.getElementById("humanAnswer").value = "";
+      try {
+        const res = await fetch("/api/v1/auth/challenge");
+        const data = await res.json();
+        challengeToken = data.challenge_token;
+        document.getElementById("challengeQuestion").textContent = data.question;
+      } catch (err) {
+        showAlert("Could not load human verification challenge. Is the server running?");
+      }
+    }
+
+    function fillDemo() {
+      setMode("login");
+      document.getElementById("emailInput").value = "demo@halalverify.ai";
+      document.getElementById("passwordInput").value = "halal1234";
+      document.getElementById("humanAnswer").focus();
+    }
+
+    async function handleSubmit(e) {
+      e.preventDefault();
+      hideAlert();
+      const btn = document.getElementById("submitBtn");
+      btn.disabled = true;
+
+      const endpoint = mode === "login" ? "/api/v1/auth/login" : "/api/v1/auth/register";
+      const payload = {
+        email: document.getElementById("emailInput").value.trim(),
+        password: document.getElementById("passwordInput").value,
+        challenge_token: challengeToken,
+        human_answer: document.getElementById("humanAnswer").value.trim(),
+        website: document.getElementById("websiteHp").value
+      };
+      if (mode === "register") {
+        payload.name = document.getElementById("nameInput").value.trim();
+      }
+
+      try {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showAlert(data.detail || "Authentication failed.");
+          loadChallenge();
+          return;
+        }
+        if (data.token) {
+          localStorage.setItem("hv_token", data.token);
+        }
+        window.location.href = "/dashboard";
+      } catch (err) {
+        showAlert("Network error. Please try again.");
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    window.addEventListener("DOMContentLoaded", async () => {
+      try {
+        const me = await fetch("/api/v1/auth/me");
+        if (me.ok) {
+          window.location.href = "/dashboard";
+          return;
+        }
+      } catch (_) {}
+      loadChallenge();
+    });
+  </script>
+</body>
+</html>
