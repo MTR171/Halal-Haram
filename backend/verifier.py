@@ -233,7 +233,7 @@ def verify_batch_items(items: list[dict[str, str]]) -> dict[str, Any]:
 
 
 def _try_ocr(image: Image.Image) -> str:
-    """Run EasyOCR if installed; otherwise return empty string."""
+    """Run EasyOCR or pytesseract if installed; otherwise return empty string."""
     try:
         import easyocr  # type: ignore
         import numpy as np  # type: ignore
@@ -241,6 +241,13 @@ def _try_ocr(image: Image.Image) -> str:
         reader = easyocr.Reader(["en"], gpu=False, verbose=False)
         lines = reader.readtext(np.array(image.convert("RGB")), detail=0)
         return ", ".join(lines)
+    except Exception:
+        pass
+
+    try:
+        import pytesseract  # type: ignore
+
+        return pytesseract.image_to_string(image.convert("RGB")).strip()
     except Exception:
         return ""
 
@@ -267,16 +274,16 @@ def verify_image(image_bytes: bytes, filename: str = "upload.png") -> dict[str, 
         "verdict": "MUSHBOOH",
         "confidence_score": 0.60,
         "extracted_text": "",
+        "ocr_unavailable": True,
         "xai_summary": (
-            f"Image '{filename}' ({width}x{height}) received. Local OCR engine (EasyOCR) is not installed "
-            "in lightweight mode — paste the label text in the Ingredients tab or install easyocr for automatic OCR."
+            f"Image '{filename}' ({width}x{height}) received. Server OCR is unavailable in lightweight mode."
         ),
         "token_attributions": [
             {
                 "ingredient": f"Image ({width}x{height})",
                 "status": "MUSHBOOH",
                 "weight": "0.00",
-                "reason": "Image decoded successfully; install easyocr for automated text extraction.",
+                "reason": "Image decoded successfully; browser OCR fallback can extract text automatically.",
             }
         ],
     }

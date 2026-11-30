@@ -8,6 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>HalalVerify XAI — AI Halal Product & Ingredient Verification</title>
   <link rel="manifest" href="/manifest.json" />
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
     :root {
       --primary: #065f46;
@@ -673,9 +674,33 @@
         const authHdr = token ? { "Authorization": "Bearer " + token } : {};
         let res;
         if (currentMode === "image" && fileInput.files.length > 0) {
+          const imgFile = fileInput.files[0];
           const fd = new FormData();
-          fd.append("file", fileInput.files[0]);
+          fd.append("file", imgFile);
           res = await fetch(base + "/api/v1/verify/image", { method: "POST", headers: authHdr, body: fd });
+          if (res.ok) {
+            const imgJson = await res.json();
+            if (imgJson.ocr_unavailable && window.Tesseract) {
+              btn.textContent = "Running Browser OCR...";
+              const { data: { text } } = await Tesseract.recognize(imgFile, "eng");
+              const cleanOcr = (text || "").trim();
+              if (cleanOcr) {
+                res = await fetch(base + "/api/v1/verify/ingredients", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json", ...authHdr },
+                  body: JSON.stringify({ ingredients: cleanOcr, text: cleanOcr })
+                });
+                const verified = await res.json();
+                verified.extracted_text = cleanOcr;
+                const dt = Math.round(performance.now() - t0);
+                renderResult(verified, dt);
+                return;
+              }
+            }
+            const dt = Math.round(performance.now() - t0);
+            renderResult(imgJson, dt);
+            return;
+          }
         } else if (currentMode === "barcode" && barcodeVal) {
           res = await fetch(base + "/api/v1/verify/barcode", {
             method: "POST",
