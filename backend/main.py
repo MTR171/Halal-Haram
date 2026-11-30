@@ -5,7 +5,7 @@ import sqlite3
 
 from fastapi import Depends, FastAPI, File, HTTPException, Response, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel
 
 from auth import (
@@ -206,16 +206,28 @@ async def api_verify_image(file: UploadFile = File(...), user: dict | None = Dep
 _WEB_PORTAL_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "web_portal"))
 if os.path.isdir(_WEB_PORTAL_DIR):
     @app.get("/", include_in_schema=False)
-    async def _serve_web_portal():
-        return FileResponse(os.path.join(_WEB_PORTAL_DIR, "index.html"))
+    async def _serve_root(user: dict | None = Depends(get_optional_user)):
+        if user:
+            return RedirectResponse(url="/dashboard", status_code=302)
+        return RedirectResponse(url="/login", status_code=302)
 
     @app.get("/login", include_in_schema=False)
-    async def _serve_login_page():
+    async def _serve_login_page(user: dict | None = Depends(get_optional_user)):
+        if user:
+            return RedirectResponse(url="/dashboard", status_code=302)
         return FileResponse(os.path.join(_WEB_PORTAL_DIR, "login.html"))
 
     @app.get("/dashboard", include_in_schema=False)
-    async def _serve_dashboard_page():
+    async def _serve_dashboard_page(user: dict | None = Depends(get_optional_user)):
+        if not user:
+            return RedirectResponse(url="/login", status_code=302)
         return FileResponse(os.path.join(_WEB_PORTAL_DIR, "dashboard.html"))
+
+    @app.get("/scanner", include_in_schema=False)
+    async def _serve_scanner_page(user: dict | None = Depends(get_optional_user)):
+        if not user:
+            return RedirectResponse(url="/login", status_code=302)
+        return FileResponse(os.path.join(_WEB_PORTAL_DIR, "index.html"))
 
     @app.get("/manifest.json", include_in_schema=False)
     async def _serve_manifest():

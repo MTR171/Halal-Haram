@@ -27,12 +27,15 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
       background: var(--bg);
       color: var(--text);
-      padding-bottom: 48px;
+      padding-bottom: 100px;
     }
     header {
       background: linear-gradient(135deg, #064e3b 0%, #065f46 60%, #047857 100%);
       color: #fff;
       padding: 16px 20px;
+      position: sticky;
+      top: 0;
+      z-index: 40;
       box-shadow: 0 4px 16px rgba(6, 78, 59, 0.18);
     }
     .nav-wrap {
@@ -188,12 +191,195 @@
     .badge.halal { background: var(--halal-bg); color: var(--halal-text); }
     .badge.mush { background: var(--mush-bg); color: var(--mush-text); }
     .badge.haram { background: var(--haram-bg); color: var(--haram-text); }
+
+    /* Floating Bottom Scanner Button */
+    .fab-scanner {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 90;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      background: linear-gradient(135deg, #065f46 0%, #10b981 100%);
+      color: #fff;
+      border: 2px solid rgba(255,255,255,0.28);
+      padding: 14px 26px;
+      border-radius: 999px;
+      font-size: 0.96rem;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 12px 30px rgba(6, 95, 70, 0.4);
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+      white-space: nowrap;
+    }
+    .fab-scanner:hover {
+      transform: translateX(-50%) translateY(-2px);
+      box-shadow: 0 16px 36px rgba(6, 95, 70, 0.5);
+    }
+    .fab-icon {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.22);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.95rem;
+    }
+
+    /* Quick Scanner Modal */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.6);
+      backdrop-filter: blur(4px);
+      z-index: 120;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 580px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: #fff;
+      border-radius: 18px;
+      padding: 22px;
+      box-shadow: 0 24px 54px rgba(15, 23, 42, 0.35);
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .modal-head h3 { font-size: 1.15rem; }
+    .modal-actions { display: flex; align-items: center; gap: 8px; }
+    .link-mini {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--primary);
+      text-decoration: none;
+      background: #ecfdf5;
+      padding: 5px 10px;
+      border-radius: 8px;
+    }
+    .close-btn {
+      border: none;
+      background: #f1f5f9;
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      font-size: 1.1rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .scan-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      background: #f1f5f9;
+      padding: 5px;
+      border-radius: 10px;
+      margin-bottom: 14px;
+    }
+    .scan-tab {
+      border: none;
+      background: transparent;
+      padding: 8px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .scan-tab.active {
+      background: #fff;
+      color: var(--primary);
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+    }
+
+    .modal textarea, .modal input[type="text"], .modal input[type="file"] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 0.9rem;
+      font-family: inherit;
+      margin-bottom: 10px;
+    }
+    .presets {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .preset-chip {
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .run-btn {
+      width: 100%;
+      background: linear-gradient(135deg, #065f46, #047857);
+      color: #fff;
+      border: none;
+      padding: 12px;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .run-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .result-box {
+      display: none;
+      margin-top: 14px;
+      border-radius: 12px;
+      padding: 14px;
+      border: 1px solid var(--border);
+    }
+    .result-box.halal { background: var(--halal-bg); color: var(--halal-text); border-color: #86efac; }
+    .result-box.mush { background: var(--mush-bg); color: var(--mush-text); border-color: #fcd34d; }
+    .result-box.haram { background: var(--haram-bg); color: var(--haram-text); border-color: #fca5a5; }
+    .result-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 800;
+      font-size: 1.05rem;
+      margin-bottom: 6px;
+    }
+    .result-ev {
+      margin-top: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .result-ev-item {
+      background: rgba(255,255,255,0.72);
+      padding: 7px 10px;
+      border-radius: 8px;
+      font-size: 0.8rem;
+      color: #0f172a;
+    }
   </style>
 </head>
 <body>
   <header>
     <div class="nav-wrap">
-      <a class="brand" href="/">
+      <a class="brand" href="/dashboard">
         <span class="brand-badge">XAI</span>
         <div>
           <h1>HalalVerify XAI</h1>
@@ -202,7 +388,7 @@
       </a>
       <div class="header-actions">
         <span class="pill" id="userBadge">Loading...</span>
-        <a class="pill" href="/">Open Scanner</a>
+        <a class="pill" href="/scanner">Full Scanner</a>
         <button class="pill" onclick="logout()">Sign Out</button>
       </div>
     </div>
@@ -214,7 +400,6 @@
         <h2>Verification Overview</h2>
         <p>Live summary of your Halal, Mushbooh, and Haram product scans.</p>
       </div>
-      <a class="pill" style="background: #065f46;" href="/">+ New Verification Scan</a>
     </div>
 
     <div class="kpi-grid">
@@ -262,9 +447,68 @@
     </div>
   </div>
 
+  <!-- Floating Bottom Scanner Button -->
+  <button class="fab-scanner" onclick="openScannerModal()" aria-label="Open Product Scanner">
+    <span class="fab-icon">&#128269;</span>
+    <span>Scan Product</span>
+  </button>
+
+  <!-- Functional Quick Scanner Modal -->
+  <div class="modal-backdrop" id="scannerModal" onclick="if(event.target===this) closeScannerModal()">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Quick Halal Scanner</h3>
+        <div class="modal-actions">
+          <a class="link-mini" href="/scanner">Full View &rarr;</a>
+          <button class="close-btn" onclick="closeScannerModal()" aria-label="Close">&times;</button>
+        </div>
+      </div>
+
+      <div class="scan-tabs">
+        <button class="scan-tab active" id="mTabText" onclick="setScanMode('text')">Ingredients</button>
+        <button class="scan-tab" id="mTabBarcode" onclick="setScanMode('barcode')">Barcode</button>
+        <button class="scan-tab" id="mTabImage" onclick="setScanMode('image')">Label Image</button>
+      </div>
+
+      <div id="mPanelText">
+        <textarea id="mIngredients" rows="3" placeholder="Paste ingredients or E-numbers (e.g. Wheat Flour, Gelatin (E441), Soy Lecithin (E322))"></textarea>
+        <div class="presets">
+          <button type="button" class="preset-chip" onclick="usePreset('Wheat Flour, Palm Oil, Sugar, Soy Lecithin (E322)')">Halal Biscuit</button>
+          <button type="button" class="preset-chip" onclick="usePreset('Glucose Syrup, Sugar, Bovine/Porcine Gelatin (E441), Citric Acid')">Gelatin (E441)</button>
+          <button type="button" class="preset-chip" onclick="usePreset('Carbonated Water, Sugar, Carmine / Cochineal (E120)')">Carmine (E120)</button>
+          <button type="button" class="preset-chip" onclick="usePreset('Wheat Flour, Whey Powder, L-Cysteine (E920), E471')">L-Cysteine (E920)</button>
+        </div>
+      </div>
+
+      <div id="mPanelBarcode" style="display:none;">
+        <input type="text" id="mBarcode" placeholder="Enter EAN/UPC barcode (e.g. 8901058851234 or 4902430123456)" />
+        <div class="presets">
+          <button type="button" class="preset-chip" onclick="document.getElementById('mBarcode').value='8901058851234'">Sample Halal (8901058851234)</button>
+          <button type="button" class="preset-chip" onclick="document.getElementById('mBarcode').value='4902430123456'">Sample Haram (4902430123456)</button>
+        </div>
+      </div>
+
+      <div id="mPanelImage" style="display:none;">
+        <input type="file" id="mFile" accept="image/*" />
+      </div>
+
+      <button class="run-btn" id="mRunBtn" onclick="runQuickScan()">Run HalalVerify XAI</button>
+
+      <div class="result-box" id="mResultBox">
+        <div class="result-top">
+          <span id="mVerdict">HALAL</span>
+          <span id="mConf">96.4%</span>
+        </div>
+        <div id="mSummary" style="font-size:0.86rem;"></div>
+        <div class="result-ev" id="mEvidence"></div>
+      </div>
+    </div>
+  </div>
+
   <script>
     let allHistory = [];
     let currentFilter = "ALL";
+    let scanMode = "text";
 
     function authHeaders() {
       const t = localStorage.getItem("hv_token");
@@ -342,6 +586,87 @@
       await fetch("/api/v1/auth/logout", { method: "POST" });
       localStorage.removeItem("hv_token");
       window.location.href = "/login";
+    }
+
+    function openScannerModal() {
+      document.getElementById("scannerModal").classList.add("open");
+    }
+
+    function closeScannerModal() {
+      document.getElementById("scannerModal").classList.remove("open");
+    }
+
+    function setScanMode(next) {
+      scanMode = next;
+      document.getElementById("mTabText").classList.toggle("active", next === "text");
+      document.getElementById("mTabBarcode").classList.toggle("active", next === "barcode");
+      document.getElementById("mTabImage").classList.toggle("active", next === "image");
+      document.getElementById("mPanelText").style.display = next === "text" ? "block" : "none";
+      document.getElementById("mPanelBarcode").style.display = next === "barcode" ? "block" : "none";
+      document.getElementById("mPanelImage").style.display = next === "image" ? "block" : "none";
+    }
+
+    function usePreset(text) {
+      setScanMode("text");
+      document.getElementById("mIngredients").value = text;
+      runQuickScan();
+    }
+
+    async function runQuickScan() {
+      const btn = document.getElementById("mRunBtn");
+      btn.disabled = true;
+      btn.textContent = "Analyzing...";
+      try {
+        let res;
+        if (scanMode === "barcode") {
+          const bc = document.getElementById("mBarcode").value.trim();
+          res = await fetch("/api/v1/verify/barcode", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...authHeaders() },
+            body: JSON.stringify({ barcode: bc })
+          });
+        } else if (scanMode === "image") {
+          const fileInput = document.getElementById("mFile");
+          if (!fileInput.files.length) {
+            alert("Please select an image first.");
+            return;
+          }
+          const fd = new FormData();
+          fd.append("file", fileInput.files[0]);
+          res = await fetch("/api/v1/verify/image", {
+            method: "POST",
+            headers: authHeaders(),
+            body: fd
+          });
+        } else {
+          const txt = document.getElementById("mIngredients").value.trim();
+          res = await fetch("/api/v1/verify/ingredients", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...authHeaders() },
+            body: JSON.stringify({ ingredients: txt, text: txt })
+          });
+        }
+
+        const data = await res.json();
+        const verdict = String(data.verdict || "HALAL").toUpperCase();
+        const cls = verdict.includes("HARAM") ? "haram" : verdict.includes("MUSH") ? "mush" : "halal";
+        const box = document.getElementById("mResultBox");
+        box.className = "result-box " + cls;
+        box.style.display = "block";
+        document.getElementById("mVerdict").textContent = verdict;
+        document.getElementById("mConf").textContent = ((data.confidence_score ?? 0.95) * 100).toFixed(1) + "%";
+        document.getElementById("mSummary").textContent = data.xai_summary || "";
+
+        const ev = document.getElementById("mEvidence");
+        ev.innerHTML = (data.token_attributions || []).map(item =>
+          `<div class="result-ev-item"><b>${escapeHtml(item.ingredient)}</b> [${escapeHtml(item.status)}]: ${escapeHtml(item.reason)}</div>`
+        ).join("");
+
+        await loadDashboard();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Run HalalVerify XAI";
+      }
     }
 
     window.addEventListener("DOMContentLoaded", loadDashboard);
