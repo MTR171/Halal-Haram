@@ -1,19 +1,71 @@
-"""SQLite persistence for HalalVerify XAI users, product catalog, and scan history."""
+"""Persistent database layer (PostgreSQL via DATABASE_URL in production, SQLite locally)."""
 
 import hashlib
 import os
 import secrets
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Iterator
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "app_data.db")
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+
+USE_POSTGRES = bool(DATABASE_URL)
 
 
-def _get_conn() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    return conn
+@contextmanager
+def _get_conn() -> Iterator[Any]:
+    if USE_POSTGRES:
+        import psycopg2
+        import psycopg2.extras
+
+        conn = psycopg2.connect(DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor)
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+    else:
+        conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+
+def _q(sql: str) -> str:
+    """Adapt SQLite '?' placeholders to PostgreSQL '%s' when running on Postgres."""
+    return sql.replace("?", "%s") if USE_POSTGRES else sql
+
+
+def _fetchone(conn: Any, sql: str, params: tuple[Any, ...] = ()) -> dict[str, Any] | None:
+    cur = conn.cursor()
+    cur.execute(_q(sql), params)
+    row = cur.fetchone()
+    return dict(row) if row else None
+
+
+def _fetchall(conn: Any, sql: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
+    cur = conn.cursor()
+    cur.execute(_q(sql), params)
+    return [dict(r) for r in cur.fetchall()]
+
+
+def _execute(conn: Any, sql: str, params: tuple[Any, ...] = ()) -> int:
+    cur = conn.cursor()
+    cur.execute(_q(sql), params)
+    return cur.rowcount
 
 
 def hash_password(password: str, salt: str | None = None) -> str:
@@ -32,23 +84,26 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 
 def init_db() -> None:
+    pk_def = "SERIAL PRIMARY KEY" if USE_POSTGRES else "INTEGER PRIMARY KEY AUTOINCREMENT"
     with _get_conn() as conn:
-        conn.execute(
-            """
+        _execute(
+            conn,
+            f"""
             CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {pk_def},
                 name TEXT NOT NULL,
                 email TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
                 role TEXT NOT NULL DEFAULT 'user',
                 created_at TEXT NOT NULL
             )
-            """
+            """,
         )
-        conn.execute(
-            """
+        _execute(
+            conn,
+            f"""
             CREATE TABLE IF NOT EXISTS scan_history (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id {pk_def},
                 user_email TEXT,
                 mode TEXT NOT NULL,
                 input_preview TEXT NOT NULL,
@@ -58,13 +113,10 @@ def init_db() -> None:
                 details_json TEXT,
                 created_at TEXT NOT NULL
             )
-            """
+            """,
         )
-        # Safe migration for existing databases
-        cols = [r["name"] for r in conn.execute("PRAGMA table_info(scan_history)").fetchall()]
-        if "details_json" not in cols:
-            conn.execute("ALTER TABLE scan_history ADD COLUMN details_json TEXT")
-        conn.execute(
+        _execute(
+            conn,
             """
             CREATE TABLE IF NOT EXISTS products_catalog (
                 barcode TEXT PRIMARY KEY,
@@ -74,16 +126,24 @@ def init_db() -> None:
                 source TEXT NOT NULL DEFAULT 'local',
                 created_at TEXT NOT NULL
             )
-            """
+            """,
         )
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_scan_user ON scan_history(user_email, id DESC)")
+        _execute(conn, "CREATE INDEX IF NOT EXISTS idx_scan_user ON scan_history(user_email, id DESC)")
+
+        # Safe migration for existing SQLite/Postgres tables
+        if USE_POSTGRES:
+            _execute(conn, "ALTER TABLE scan_history ADD COLUMN IF NOT EXISTS details_json TEXT")
+        else:
+            cols = [r["name"] for r in _fetchall(conn, "PRAGMA table_info(scan_history)")]
+            if "details_json" not in cols:
+                _execute(conn, "ALTER TABLE scan_history ADD COLUMN details_json TEXT")
 
         now = datetime.now(timezone.utc).isoformat()
-        # Seed demo account if missing
         demo_email = "demo@halalverify.ai"
-        row = conn.execute("SELECT id FROM users WHERE email = ?", (demo_email,)).fetchone()
+        row = _fetchone(conn, "SELECT id FROM users WHERE email = ?", (demo_email,))
         if not row:
-            conn.execute(
+            _execute(
+                conn,
                 "INSERT INTO users (name, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)",
                 ("Demo Reviewer", demo_email, hash_password("halal1234"), "admin", now),
             )
@@ -93,12 +153,12 @@ def init_db() -> None:
                 ("ingredients", "Enriched Wheat Flour, Whey Powder, L-Cysteine (E920)", "MUSHBOOH", 0.885, "Doubtful (Mushbooh) ingredient(s) require Halal source certification: L-Cysteine (E920), Whey / Rennet / Animal Enzymes."),
             ]
             for mode, preview, verdict, conf, summary in samples:
-                conn.execute(
+                _execute(
+                    conn,
                     "INSERT INTO scan_history (user_email, mode, input_preview, verdict, confidence, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (demo_email, mode, preview, verdict, conf, summary, now),
                 )
 
-        # Seed baseline product catalog for instant local lookups
         seed_products = [
             ("8901058851234", "Classic Wheat Crackers", "SampleBrand", "Wheat Flour, Palm Oil, Sugar, Iodized Salt, Raising Agents (E500, E503), Soy Lecithin (E322)", "seed"),
             ("4902430123456", "Fruit Gummy Bears", "SampleBrand", "Glucose Syrup, Sugar, Water, Bovine/Porcine Gelatin (E441), Citric Acid (E330), Carmine (E120)", "seed"),
@@ -106,33 +166,34 @@ def init_db() -> None:
             ("3017620422003", "Nutella Hazelnut Spread", "Ferrero", "Sugar, Palm Oil, Hazelnuts, Skim Milk Powder, Fat-Reduced Cocoa, Soy Lecithin (E322), Vanillin", "seed"),
         ]
         for bc, pname, brand, ing, src in seed_products:
-            conn.execute(
+            _execute(
+                conn,
                 """
-                INSERT OR IGNORE INTO products_catalog (barcode, product_name, brand, ingredients_text, source, created_at)
+                INSERT INTO products_catalog (barcode, product_name, brand, ingredients_text, source, created_at)
                 VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (barcode) DO NOTHING
                 """,
                 (bc, pname, brand, ing, src, now),
             )
-        conn.commit()
 
 
 def create_user(name: str, email: str, password: str) -> dict[str, Any]:
     clean_email = email.strip().lower()
     now = datetime.now(timezone.utc).isoformat()
     with _get_conn() as conn:
-        conn.execute(
+        _execute(
+            conn,
             "INSERT INTO users (name, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)",
             (name.strip(), clean_email, hash_password(password), "user", now),
         )
-        conn.commit()
-        row = conn.execute("SELECT id, name, email, role, created_at FROM users WHERE email = ?", (clean_email,)).fetchone()
-        return dict(row)
+        row = _fetchone(conn, "SELECT id, name, email, role, created_at FROM users WHERE email = ?", (clean_email,))
+        return row or {}
 
 
 def authenticate_user(email: str, password: str) -> dict[str, Any] | None:
     clean_email = email.strip().lower()
     with _get_conn() as conn:
-        row = conn.execute("SELECT * FROM users WHERE email = ?", (clean_email,)).fetchone()
+        row = _fetchone(conn, "SELECT * FROM users WHERE email = ?", (clean_email,))
         if not row or not verify_password(password, row["password_hash"]):
             return None
         return {
@@ -146,17 +207,16 @@ def authenticate_user(email: str, password: str) -> dict[str, Any] | None:
 
 def get_user_by_email(email: str) -> dict[str, Any] | None:
     with _get_conn() as conn:
-        row = conn.execute("SELECT id, name, email, role, created_at FROM users WHERE email = ?", (email.strip().lower(),)).fetchone()
-        return dict(row) if row else None
+        return _fetchone(conn, "SELECT id, name, email, role, created_at FROM users WHERE email = ?", (email.strip().lower(),))
 
 
 def get_product_by_barcode(barcode: str) -> dict[str, Any] | None:
     with _get_conn() as conn:
-        row = conn.execute(
+        return _fetchone(
+            conn,
             "SELECT barcode, product_name, brand, ingredients_text, source, created_at FROM products_catalog WHERE barcode = ?",
             (barcode.strip(),),
-        ).fetchone()
-        return dict(row) if row else None
+        )
 
 
 def upsert_product(
@@ -168,7 +228,8 @@ def upsert_product(
 ) -> None:
     now = datetime.now(timezone.utc).isoformat()
     with _get_conn() as conn:
-        conn.execute(
+        _execute(
+            conn,
             """
             INSERT INTO products_catalog (barcode, product_name, brand, ingredients_text, source, created_at)
             VALUES (?, ?, ?, ?, ?, ?)
@@ -180,7 +241,6 @@ def upsert_product(
             """,
             (barcode.strip(), product_name.strip(), brand.strip(), ingredients_text.strip(), source, now),
         )
-        conn.commit()
 
 
 def import_products_bulk(rows: list[tuple[str, str, str, str, str]]) -> int:
@@ -189,26 +249,26 @@ def import_products_bulk(rows: list[tuple[str, str, str, str, str]]) -> int:
     payload = [(b.strip(), n.strip(), br.strip(), i.strip(), s, now) for b, n, br, i, s in rows if b.strip() and i.strip()]
     if not payload:
         return 0
+    sql = _q(
+        """
+        INSERT INTO products_catalog (barcode, product_name, brand, ingredients_text, source, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(barcode) DO UPDATE SET
+            product_name = excluded.product_name,
+            brand = excluded.brand,
+            ingredients_text = excluded.ingredients_text,
+            source = excluded.source
+        """
+    )
     with _get_conn() as conn:
-        conn.executemany(
-            """
-            INSERT INTO products_catalog (barcode, product_name, brand, ingredients_text, source, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(barcode) DO UPDATE SET
-                product_name = excluded.product_name,
-                brand = excluded.brand,
-                ingredients_text = excluded.ingredients_text,
-                source = excluded.source
-            """,
-            payload,
-        )
-        conn.commit()
+        cur = conn.cursor()
+        cur.executemany(sql, payload)
     return len(payload)
 
 
 def get_catalog_count() -> int:
     with _get_conn() as conn:
-        row = conn.execute("SELECT COUNT(*) AS cnt FROM products_catalog").fetchone()
+        row = _fetchone(conn, "SELECT COUNT(*) AS cnt FROM products_catalog")
         return int(row["cnt"]) if row else 0
 
 
@@ -224,29 +284,17 @@ def record_scan(
     now = datetime.now(timezone.utc).isoformat()
     preview = (input_preview or "").strip()[:140] or "(empty input)"
     with _get_conn() as conn:
-        conn.execute(
+        _execute(
+            conn,
             "INSERT INTO scan_history (user_email, mode, input_preview, verdict, confidence, summary, details_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (user_email, mode, preview, verdict.upper(), float(confidence), summary, details_json, now),
         )
-        conn.commit()
-
-
-def get_scan_detail(scan_id: int, user_email: str) -> dict[str, Any] | None:
-    with _get_conn() as conn:
-        row = conn.execute(
-            """
-            SELECT id, mode, input_preview, verdict, confidence, summary, details_json, created_at
-            FROM scan_history
-            WHERE id = ? AND (user_email = ? OR user_email IS NULL)
-            """,
-            (scan_id, user_email),
-        ).fetchone()
-        return dict(row) if row else None
 
 
 def get_dashboard_stats(user_email: str, limit: int = 100) -> dict[str, Any]:
     with _get_conn() as conn:
-        rows = conn.execute(
+        history = _fetchall(
+            conn,
             """
             SELECT id, mode, input_preview, verdict, confidence, summary, created_at
             FROM scan_history
@@ -255,9 +303,8 @@ def get_dashboard_stats(user_email: str, limit: int = 100) -> dict[str, Any]:
             LIMIT ?
             """,
             (user_email, limit),
-        ).fetchall()
+        )
 
-        history = [dict(r) for r in rows]
         total = len(history)
         halal = sum(1 for r in history if "HALAL" in r["verdict"] and "HARAM" not in r["verdict"])
         haram = sum(1 for r in history if "HARAM" in r["verdict"])
@@ -269,12 +316,24 @@ def get_dashboard_stats(user_email: str, limit: int = 100) -> dict[str, Any]:
             "mushbooh_count": mushbooh,
             "haram_count": haram,
             "catalog_count": get_catalog_count(),
+            "storage_backend": "postgresql" if USE_POSTGRES else "sqlite",
             "history": history,
         }
 
 
+def get_scan_detail(scan_id: int, user_email: str) -> dict[str, Any] | None:
+    with _get_conn() as conn:
+        return _fetchone(
+            conn,
+            """
+            SELECT id, mode, input_preview, verdict, confidence, summary, details_json, created_at
+            FROM scan_history
+            WHERE id = ? AND (user_email = ? OR user_email IS NULL)
+            """,
+            (scan_id, user_email),
+        )
+
+
 def clear_user_history(user_email: str) -> int:
     with _get_conn() as conn:
-        cur = conn.execute("DELETE FROM scan_history WHERE user_email = ?", (user_email,))
-        conn.commit()
-        return cur.rowcount
+        return _execute(conn, "DELETE FROM scan_history WHERE user_email = ?", (user_email,))

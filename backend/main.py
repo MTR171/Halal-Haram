@@ -20,6 +20,7 @@ from auth import (
     verify_human_challenge,
 )
 from db import (
+    USE_POSTGRES,
     authenticate_user,
     clear_user_history,
     create_user,
@@ -92,6 +93,7 @@ async def health_check():
         "status": "ok",
         "service": "HalalVerify XAI",
         "version": "1.2.0",
+        "storage_backend": "postgresql" if USE_POSTGRES else "sqlite",
         "catalog_products": get_catalog_count(),
     }
 
@@ -115,11 +117,13 @@ async def auth_register(payload: RegisterRequest, response: Response):
         )
     try:
         user = create_user(payload.name, payload.email, payload.password)
-    except sqlite3.IntegrityError:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="An account with this email already exists.",
-        )
+    except Exception as exc:
+        if "IntegrityError" in type(exc).__name__ or "unique" in str(exc).lower():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this email already exists.",
+            )
+        raise
     token = create_session_token(user["email"])
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
