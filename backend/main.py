@@ -1,11 +1,13 @@
 """FastAPI backend for HalalVerify XAI."""
 
+import csv
+import io
 import os
 import sqlite3
 
 from fastapi import Depends, FastAPI, File, HTTPException, Response, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel
 
 from auth import (
@@ -16,13 +18,23 @@ from auth import (
     require_user,
     verify_human_challenge,
 )
-from db import authenticate_user, clear_user_history, create_user, get_dashboard_stats, init_db, record_scan
-from verifier import verify_barcode, verify_image, verify_ingredients_text
+from db import (
+    authenticate_user,
+    clear_user_history,
+    create_user,
+    get_catalog_count,
+    get_dashboard_stats,
+    import_products_bulk,
+    init_db,
+    record_scan,
+    upsert_product,
+)
+from verifier import verify_barcode, verify_batch_items, verify_image, verify_ingredients_text
 
 app = FastAPI(
     title="HalalVerify XAI API",
     description="Explainable AI Halal Product & Ingredient Verification Backend",
-    version="1.1.0",
+    version="1.2.0",
 )
 
 app.add_middleware(
@@ -48,12 +60,19 @@ class BarcodeRequest(BaseModel):
     barcode: str
 
 
+class ProductSubmitRequest(BaseModel):
+    barcode: str
+    product_name: str
+    brand: str = ""
+    ingredients_text: str
+
+
 class LoginRequest(BaseModel):
     email: str
     password: str
     challenge_token: str
     human_answer: str
-    website: str = ""  # honeypot
+    website: str = ""
 
 
 class RegisterRequest(BaseModel):
@@ -62,7 +81,7 @@ class RegisterRequest(BaseModel):
     password: str
     challenge_token: str
     human_answer: str
-    website: str = ""  # honeypot
+    website: str = ""
 
 
 @app.get("/api/v1/health")
@@ -70,7 +89,8 @@ async def health_check():
     return {
         "status": "ok",
         "service": "HalalVerify XAI",
-        "version": "1.1.0",
+        "version": "1.2.0",
+        "catalog_products": get_catalog_count(),
     }
 
 
@@ -155,6 +175,92 @@ async def dashboard_stats(user: dict = Depends(require_user)):
 async def dashboard_clear_history(user: dict = Depends(require_user)):
     deleted = clear_user_history(user["email"])
     return {"deleted": deleted}
+
+
+@app.get("/api/v1/dashboard/export.csv")
+async def dashboard_export_csv(user: dict = Depends(require_user)):
+    stats = get_dashboard_stats(user["email"], limit=10000)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["id", "mode", "input_preview", "verdict", "confidence", "summary", "created_at"])
+    for row in stats["history"]:
+        writer.writerow([
+            row["id"],
+            row["mode"],
+            row["input_preview"],
+            row["verdict"],
+            row["confidence"],
+            row["summary"],
+            row["created_at"],
+        ])
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=halalverify_dataset.csv"},
+    )
+
+
+@app.post("/api/v1/products/submit")
+async def submit_product(payload: ProductSubmitRequest, user: dict = Depends(require_user)):
+    if not payload.barcode.strip() or not payload.ingredients_text.strip():
+        raise HTTPException(status_code=400, detail="Barcode and ingredients_text are required.")
+    upsert_product(
+        barcode=payload.barcode,
+        product_name=payload.product_name or f"Product {payload.barcode}",
+        ingredients_text=payload.ingredients_text,
+        brand=payload.brand,
+        source=f"user:{user['email']}",
+    )
+    result = verify_ingredients_text(payload.ingredients_text)
+    result["extracted_text"] = payload.ingredients_text
+    result["source"] = "local_catalog (saved)"
+    record_scan(
+        user_email=user["email"],
+        mode="barcode",
+        input_preview=f"{payload.barcode} ({payload.product_name})",
+        verdict=result["verdict"],
+        confidence=result["confidence_score"],
+        summary=result["xai_summary"],
+    )
+    return result
+
+
+@app.post("/api/v1/products/import-csv")
+async def import_products_csv(file: UploadFile = File(...), user: dict = Depends(require_user)):
+    raw = (await file.read()).decode("utf-8-sig", errors="replace")
+    reader = csv.DictReader(io.StringIO(raw))
+    rows = []
+    for r in reader:
+        bc = r.get("barcode") or r.get("code") or ""
+        name = r.get("product_name") or r.get("name") or f"Product {bc}"
+        brand = r.get("brand") or r.get("brands") or ""
+        ing = r.get("ingredients_text") or r.get("ingredients") or ""
+        if bc.strip() and ing.strip():
+            rows.append((bc, name, brand, ing, f"csv:{user['email']}"))
+    imported = import_products_bulk(rows)
+    return {"imported": imported, "catalog_products": get_catalog_count()}
+
+
+@app.post("/api/v1/verify/batch")
+async def api_verify_batch(file: UploadFile = File(...), user: dict | None = Depends(get_optional_user)):
+    raw = (await file.read()).decode("utf-8-sig", errors="replace")
+    reader = csv.DictReader(io.StringIO(raw))
+    items = [dict(r) for r in reader]
+    if not items:
+        # Fallback: treat each non-empty line as an ingredient list
+        items = [{"product_name": f"Line #{i+1}", "ingredients_text": ln} for i, ln in enumerate(raw.splitlines()) if ln.strip()]
+    batch = verify_batch_items(items)
+    if user:
+        record_scan(
+            user_email=user["email"],
+            mode="batch_csv",
+            input_preview=f"{file.filename or 'batch.csv'} ({batch['total_processed']} rows)",
+            verdict="HARAM" if batch["summary"]["HARAM"] > 0 else ("MUSHBOOH" if batch["summary"]["MUSHBOOH"] > 0 else "HALAL"),
+            confidence=0.95,
+            summary=f"Batch processed {batch['total_processed']} rows: {batch['summary']}",
+        )
+    return batch
 
 
 @app.post("/api/v1/verify/ingredients")

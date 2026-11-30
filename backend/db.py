@@ -1,4 +1,4 @@
-"""SQLite persistence for HalalVerify XAI users and scan history."""
+"""SQLite persistence for HalalVerify XAI users, product catalog, and scan history."""
 
 import hashlib
 import os
@@ -24,7 +24,7 @@ def hash_password(password: str, salt: str | None = None) -> str:
 
 def verify_password(password: str, stored_hash: str) -> bool:
     try:
-        salt, hex_digest = stored_hash.split("$", 1)
+        salt, _ = stored_hash.split("$", 1)
     except ValueError:
         return False
     expected = hash_password(password, salt=salt)
@@ -59,16 +59,29 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS products_catalog (
+                barcode TEXT PRIMARY KEY,
+                product_name TEXT NOT NULL,
+                brand TEXT NOT NULL DEFAULT '',
+                ingredients_text TEXT NOT NULL,
+                source TEXT NOT NULL DEFAULT 'local',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_scan_user ON scan_history(user_email, id DESC)")
+
+        now = datetime.now(timezone.utc).isoformat()
         # Seed demo account if missing
         demo_email = "demo@halalverify.ai"
         row = conn.execute("SELECT id FROM users WHERE email = ?", (demo_email,)).fetchone()
         if not row:
-            now = datetime.now(timezone.utc).isoformat()
             conn.execute(
                 "INSERT INTO users (name, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)",
                 ("Demo Reviewer", demo_email, hash_password("halal1234"), "admin", now),
             )
-            # Seed a few initial scans for the demo dashboard
             samples = [
                 ("ingredients", "Wheat Flour, Palm Oil, Sugar, Soy Lecithin (E322)", "HALAL", 0.964, "All detected ingredients and E-numbers are plant-based, mineral, or Halal-compliant."),
                 ("barcode", "4902430123456 (Fruit Gummy Bears)", "HARAM", 0.991, "[Fruit Gummy Bears] Prohibited (Haram) ingredient(s) detected: Gelatin (E441), Carmine / Cochineal (E120)."),
@@ -79,6 +92,22 @@ def init_db() -> None:
                     "INSERT INTO scan_history (user_email, mode, input_preview, verdict, confidence, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (demo_email, mode, preview, verdict, conf, summary, now),
                 )
+
+        # Seed baseline product catalog for instant local lookups
+        seed_products = [
+            ("8901058851234", "Classic Wheat Crackers", "SampleBrand", "Wheat Flour, Palm Oil, Sugar, Iodized Salt, Raising Agents (E500, E503), Soy Lecithin (E322)", "seed"),
+            ("4902430123456", "Fruit Gummy Bears", "SampleBrand", "Glucose Syrup, Sugar, Water, Bovine/Porcine Gelatin (E441), Citric Acid (E330), Carmine (E120)", "seed"),
+            ("8941100300015", "Bangladeshi Spiced Potato Crackers", "LocalSnacks", "Potato Flakes, Palm Oil, Wheat Flour, Iodized Salt, Spices, Citric Acid (E330)", "seed"),
+            ("3017620422003", "Nutella Hazelnut Spread", "Ferrero", "Sugar, Palm Oil, Hazelnuts, Skim Milk Powder, Fat-Reduced Cocoa, Soy Lecithin (E322), Vanillin", "seed"),
+        ]
+        for bc, pname, brand, ing, src in seed_products:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO products_catalog (barcode, product_name, brand, ingredients_text, source, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (bc, pname, brand, ing, src, now),
+            )
         conn.commit()
 
 
@@ -116,6 +145,68 @@ def get_user_by_email(email: str) -> dict[str, Any] | None:
         return dict(row) if row else None
 
 
+def get_product_by_barcode(barcode: str) -> dict[str, Any] | None:
+    with _get_conn() as conn:
+        row = conn.execute(
+            "SELECT barcode, product_name, brand, ingredients_text, source, created_at FROM products_catalog WHERE barcode = ?",
+            (barcode.strip(),),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def upsert_product(
+    barcode: str,
+    product_name: str,
+    ingredients_text: str,
+    brand: str = "",
+    source: str = "crowdsourced",
+) -> None:
+    now = datetime.now(timezone.utc).isoformat()
+    with _get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO products_catalog (barcode, product_name, brand, ingredients_text, source, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(barcode) DO UPDATE SET
+                product_name = excluded.product_name,
+                brand = excluded.brand,
+                ingredients_text = excluded.ingredients_text,
+                source = excluded.source
+            """,
+            (barcode.strip(), product_name.strip(), brand.strip(), ingredients_text.strip(), source, now),
+        )
+        conn.commit()
+
+
+def import_products_bulk(rows: list[tuple[str, str, str, str, str]]) -> int:
+    """Bulk upsert (barcode, product_name, brand, ingredients_text, source) in one transaction."""
+    now = datetime.now(timezone.utc).isoformat()
+    payload = [(b.strip(), n.strip(), br.strip(), i.strip(), s, now) for b, n, br, i, s in rows if b.strip() and i.strip()]
+    if not payload:
+        return 0
+    with _get_conn() as conn:
+        conn.executemany(
+            """
+            INSERT INTO products_catalog (barcode, product_name, brand, ingredients_text, source, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(barcode) DO UPDATE SET
+                product_name = excluded.product_name,
+                brand = excluded.brand,
+                ingredients_text = excluded.ingredients_text,
+                source = excluded.source
+            """,
+            payload,
+        )
+        conn.commit()
+    return len(payload)
+
+
+def get_catalog_count() -> int:
+    with _get_conn() as conn:
+        row = conn.execute("SELECT COUNT(*) AS cnt FROM products_catalog").fetchone()
+        return int(row["cnt"]) if row else 0
+
+
 def record_scan(
     user_email: str | None,
     mode: str,
@@ -134,7 +225,7 @@ def record_scan(
         conn.commit()
 
 
-def get_dashboard_stats(user_email: str) -> dict[str, Any]:
+def get_dashboard_stats(user_email: str, limit: int = 100) -> dict[str, Any]:
     with _get_conn() as conn:
         rows = conn.execute(
             """
@@ -142,9 +233,9 @@ def get_dashboard_stats(user_email: str) -> dict[str, Any]:
             FROM scan_history
             WHERE user_email = ? OR user_email IS NULL
             ORDER BY id DESC
-            LIMIT 50
+            LIMIT ?
             """,
-            (user_email,),
+            (user_email, limit),
         ).fetchall()
 
         history = [dict(r) for r in rows]
@@ -158,6 +249,7 @@ def get_dashboard_stats(user_email: str) -> dict[str, Any]:
             "halal_count": halal,
             "mushbooh_count": mushbooh,
             "haram_count": haram,
+            "catalog_count": get_catalog_count(),
             "history": history,
         }
 

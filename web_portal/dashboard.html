@@ -407,6 +407,7 @@
       <div class="kpi halal"><div class="kpi-label">Halal</div><div class="kpi-val" id="kpiHalal">0</div></div>
       <div class="kpi mush"><div class="kpi-label">Mushbooh</div><div class="kpi-val" id="kpiMush">0</div></div>
       <div class="kpi haram"><div class="kpi-label">Haram</div><div class="kpi-val" id="kpiHaram">0</div></div>
+      <div class="kpi"><div class="kpi-label">Catalog DB</div><div class="kpi-val" id="kpiCatalog">0</div></div>
     </div>
 
     <div class="card">
@@ -426,7 +427,10 @@
           <button class="filter-btn" onclick="setFilter('MUSHBOOH', this)">Mushbooh</button>
           <button class="filter-btn" onclick="setFilter('HARAM', this)">Haram</button>
         </div>
-        <button class="clear-btn" onclick="clearHistory()">Clear My History</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <a class="filter-btn" href="/api/v1/dashboard/export.csv" style="text-decoration:none;color:var(--primary);">Export CSV</a>
+          <button class="clear-btn" onclick="clearHistory()">Clear My History</button>
+        </div>
       </div>
       <div class="table-wrap">
         <table>
@@ -464,10 +468,11 @@
         </div>
       </div>
 
-      <div class="scan-tabs">
+      <div class="scan-tabs" style="grid-template-columns: repeat(4, 1fr);">
         <button class="scan-tab active" id="mTabText" onclick="setScanMode('text')">Ingredients</button>
         <button class="scan-tab" id="mTabBarcode" onclick="setScanMode('barcode')">Barcode</button>
-        <button class="scan-tab" id="mTabImage" onclick="setScanMode('image')">Label Image</button>
+        <button class="scan-tab" id="mTabImage" onclick="setScanMode('image')">Image</button>
+        <button class="scan-tab" id="mTabBatch" onclick="setScanMode('batch')">Batch CSV</button>
       </div>
 
       <div id="mPanelText">
@@ -492,6 +497,11 @@
         <input type="file" id="mFile" accept="image/*" />
       </div>
 
+      <div id="mPanelBatch" style="display:none;">
+        <p style="font-size:0.8rem;color:var(--muted);margin-bottom:8px;">Upload a CSV file with columns <b>product_name, ingredients_text</b> (or one ingredient list per line) for bulk verification.</p>
+        <input type="file" id="mBatchFile" accept=".csv,.txt" />
+      </div>
+
       <button class="run-btn" id="mRunBtn" onclick="runQuickScan()">Run HalalVerify XAI</button>
 
       <div class="result-box" id="mResultBox">
@@ -501,6 +511,13 @@
         </div>
         <div id="mSummary" style="font-size:0.86rem;"></div>
         <div class="result-ev" id="mEvidence"></div>
+      </div>
+
+      <div id="mSubmitMissing" style="display:none;margin-top:12px;padding:12px;border:1px solid #a7f3d0;background:#ecfdf5;border-radius:10px;">
+        <div style="font-size:0.82rem;font-weight:700;color:#065f46;margin-bottom:6px;">Add Missing Barcode to Catalog DB</div>
+        <input type="text" id="mSaveName" placeholder="Product Name (e.g. Pran Potato Crackers)" />
+        <textarea id="mSaveIng" rows="2" placeholder="Paste ingredients from package..."></textarea>
+        <button type="button" class="run-btn" onclick="saveMissingBarcode()">Save &amp; Verify</button>
       </div>
     </div>
   </div>
@@ -528,6 +545,9 @@
       document.getElementById("kpiHalal").textContent = data.halal_count;
       document.getElementById("kpiMush").textContent = data.mushbooh_count;
       document.getElementById("kpiHaram").textContent = data.haram_count;
+      if (document.getElementById("kpiCatalog")) {
+        document.getElementById("kpiCatalog").textContent = data.catalog_count ?? 0;
+      }
 
       const total = Math.max(data.total_scans, 1);
       document.getElementById("barHalal").style.width = ((data.halal_count / total) * 100).toFixed(1) + "%";
@@ -601,9 +621,12 @@
       document.getElementById("mTabText").classList.toggle("active", next === "text");
       document.getElementById("mTabBarcode").classList.toggle("active", next === "barcode");
       document.getElementById("mTabImage").classList.toggle("active", next === "image");
+      document.getElementById("mTabBatch").classList.toggle("active", next === "batch");
       document.getElementById("mPanelText").style.display = next === "text" ? "block" : "none";
       document.getElementById("mPanelBarcode").style.display = next === "barcode" ? "block" : "none";
       document.getElementById("mPanelImage").style.display = next === "image" ? "block" : "none";
+      document.getElementById("mPanelBatch").style.display = next === "batch" ? "block" : "none";
+      document.getElementById("mSubmitMissing").style.display = "none";
     }
 
     function usePreset(text) {
@@ -638,6 +661,31 @@
             headers: authHeaders(),
             body: fd
           });
+        } else if (scanMode === "batch") {
+          const batchInput = document.getElementById("mBatchFile");
+          if (!batchInput.files.length) {
+            alert("Please select a CSV file first.");
+            return;
+          }
+          const fd = new FormData();
+          fd.append("file", batchInput.files[0]);
+          res = await fetch("/api/v1/verify/batch", {
+            method: "POST",
+            headers: authHeaders(),
+            body: fd
+          });
+          const bData = await res.json();
+          const box = document.getElementById("mResultBox");
+          box.className = "result-box halal";
+          box.style.display = "block";
+          document.getElementById("mVerdict").textContent = `BATCH: ${bData.total_processed} ROWS`;
+          document.getElementById("mConf").textContent = `Halal: ${bData.summary.HALAL} | Mushbooh: ${bData.summary.MUSHBOOH} | Haram: ${bData.summary.HARAM}`;
+          document.getElementById("mSummary").textContent = "Bulk dataset verification completed.";
+          document.getElementById("mEvidence").innerHTML = (bData.results || []).slice(0, 10).map(r =>
+            `<div class="result-ev-item"><b>${escapeHtml(r.product_name)}</b> [${escapeHtml(r.verdict)}]: ${escapeHtml(r.xai_summary)}</div>`
+          ).join("");
+          await loadDashboard();
+          return;
         } else {
           const txt = document.getElementById("mIngredients").value.trim();
           res = await fetch("/api/v1/verify/ingredients", {
@@ -662,10 +710,34 @@
           `<div class="result-ev-item"><b>${escapeHtml(item.ingredient)}</b> [${escapeHtml(item.status)}]: ${escapeHtml(item.reason)}</div>`
         ).join("");
 
+        document.getElementById("mSubmitMissing").style.display = data.missing_ingredients ? "block" : "none";
+        if (data.product_name) {
+          document.getElementById("mSaveName").value = data.product_name;
+        }
+
         await loadDashboard();
       } finally {
         btn.disabled = false;
         btn.textContent = "Run HalalVerify XAI";
+      }
+    }
+
+    async function saveMissingBarcode() {
+      const bc = document.getElementById("mBarcode").value.trim();
+      const name = document.getElementById("mSaveName").value.trim() || ("Product " + bc);
+      const ing = document.getElementById("mSaveIng").value.trim();
+      if (!bc || !ing) {
+        alert("Please enter the ingredients.");
+        return;
+      }
+      const res = await fetch("/api/v1/products/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ barcode: bc, product_name: name, ingredients_text: ing })
+      });
+      if (res.ok) {
+        document.getElementById("mSubmitMissing").style.display = "none";
+        runQuickScan();
       }
     }
 
